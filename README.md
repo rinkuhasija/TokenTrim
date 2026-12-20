@@ -8,8 +8,14 @@ It is for engineering leads and founders who already ship an LLM feature and sus
 
 ## Status
 
-Day 1 of a 6-day build (started 2026-12-18, deadline 2026-12-23 11:59 PM IST).
+Day 3 of a 6-day build (started 2026-12-18, deadline 2026-12-23 11:59 PM IST).
 See `BUILD_LOG.md` for what shipped each day and `RETRO.md` for the reflection.
+
+Working today: the landing page, the **deterministic cost engine** (17 models,
+6 providers, sourced prices, five ordered levers with no double-counting), and
+the **workload form** at `/audit` with a localStorage draft and a live estimate.
+Still to come: LLM intake, shareable report URLs with OG images, lead capture,
+email, tests for the intake, CI and deployment.
 
 ## Screenshots & demo video
 
@@ -35,7 +41,7 @@ Quality gates:
 npm run lint         # ESLint
 npm run typecheck    # tsc --noEmit
 npm run build        # production build (Turbopack)
-npm test             # Vitest (added Day 2)
+npm test             # Vitest — 23 tests
 ```
 
 ### Environment variables

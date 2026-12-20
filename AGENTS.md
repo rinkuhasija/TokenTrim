@@ -45,7 +45,7 @@ npm run dev        # local dev server
 npm run build      # production build (Turbopack)
 npm run lint       # ESLint
 npm run typecheck  # tsc --noEmit
-npm test           # Vitest (added Day 2)
+npm test           # Vitest
 ```
 
 ## Non-negotiables
