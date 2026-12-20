@@ -1,24 +1,31 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { WorkloadForm } from "@/components/workload-form";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "New audit",
+  description:
+    "Describe each model you call, how much traffic it handles and the quality bar you need. See what you spend today and what you could save.",
 };
 
-/**
- * Placeholder route so the primary CTA never 404s.
- * Day 3 replaces this body with the workload form.
- */
 export default function AuditPage() {
   return (
-    <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-6 py-16">
+    <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-6 py-10 sm:py-14">
       <Link href="/" className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
         ← TokenTrim
       </Link>
-      <h1 className="mt-6 text-3xl font-semibold tracking-tight">New audit</h1>
-      <p className="mt-3 max-w-prose text-muted">
-        The workload form lands here. You will describe each model you call, how much traffic it handles, and the
-        quality bar you need — or paste a sentence in plain English and let the intake fill it in.
-      </p>
+
+      <header className="mt-6 max-w-2xl">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Describe your LLM workload</h1>
+        <p className="mt-3 text-muted">
+          Add one line per model you call. If a line has a quality bar, say so — the estimate will only ever recommend
+          models that clear it, using published prices and public benchmarks.
+        </p>
+      </header>
+
+      <div className="mt-10">
+        <WorkloadForm />
+      </div>
     </main>
   );
 }
