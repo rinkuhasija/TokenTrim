@@ -8,8 +8,10 @@ npm test
 
 Vitest, Node environment, no network. The whole suite runs in under a second.
 
-Current total: **23 tests** (cost engine + catalogue invariants).
-LLM-output validation tests are added with the intake route (Day 4).
+Current total: **50 tests** across 4 files:
+23 on the cost engine + catalogue invariants, 14 on LLM output validation,
+4 on Responses payload parsing, and 9 on the spend ledger and cost bounds.
+Added 2026-12-21 with the intake.
 
 ---
 
@@ -60,8 +62,56 @@ LLM-output validation tests are added with the intake route (Day 4).
 
 ---
 
+## `src/lib/schema/intake.test.ts` — validating LLM output
+
+| Test | What it covers |
+| --- | --- |
+| `accepts a valid structured response and keeps inferred field markers` | Happy path: valid JSON from the model validates and inferred field names survive. |
+| `accepts valid JSON wrapped in a markdown fence or surrounding prose` | Parser tolerates a fenced block or a stray sentence, then validates strictly. |
+| `rejects non-JSON output and JSON that is not the agreed shape` | Plain prose, broken JSON, wrong top-level object and array are all rejected. |
+| `rejects a line that is missing a required field` | Missing `requestsPerMonth` or `inferredFields` fails validation. |
+| `rejects invented model ids and providers that do not own the model` | Unknown `modelId` fails; valid model with the wrong provider fails; valid pair passes. |
+| `rejects out-of-range, negative, or non-integer numbers` | Shares >1 or <0, negative or fractional requests, token counts over the bound, and strings for numbers all fail. |
+| `rejects unknown enums and unknown inferred field names` | Bad task type, bad quality requirement, invented inferred field name, empty label fail. |
+| `rejects extra properties the schema does not allow` | Extra keys on a line or at the top level are rejected (strict schema). |
+| `rejects empty line lists and more than the maximum number of lines` | 0 lines fails; 6 passes; 7 fails. |
+| `trims a valid description and rejects short, oversized or extra-keyed bodies` | Request boundary: trims, enforces 10..2000 characters, rejects extra fields. |
+| `maps validated lines to form lines and removes inferredFields from the line itself` | `intakeToWorkload` maps fields, assigns ids, strips `inferredFields`, dedupes inferred entries. |
+| `puts the strict schema in the API request and keeps every object closed` | JSON schema has `additionalProperties: false`, all properties required, model enum equals catalogue ids, inferred enum equals fields. |
+| `lists every catalogue model id in the system prompt so the model cannot invent one` | Prompt includes every catalogue id and the no-invention / inference rules. |
+| `sends the description as a user message after the system prompt, with no extra context` | Message shape: exactly system prompt + user description. |
+
+## `src/lib/server/openai-responses.test.ts` — parsing the Responses payload
+
+| Test | What it covers |
+| --- | --- |
+| `extracts structured output text and token usage from a completed response` | Happy path extracts `output_text` and `input_tokens`/`output_tokens`. |
+| `treats a refusal as a failure even when text is present` | A refusal part fails the read, and billed usage is still returned. |
+| `treats an incomplete (truncated) response as a failure and keeps usage` | `status: incomplete` (max output tokens) fails rather than accepting partial JSON. |
+| `returns a failure for malformed payloads, empty output and missing usage becomes null` | Null/missing output/missing usage edge cases. |
+
+## `src/lib/server/llm-budget.test.ts` — rate limit, hard cap, cost bounds
+
+| Test | What it covers |
+| --- | --- |
+| `allows up to the per-IP limit in the window, then rate-limits with a retry hint` | 2 requests pass, 3rd is `rate_limited` with correct retry seconds; other IP unaffected; window expiry lets the IP back in. |
+| `blocks when the worst-case reservation would push today's spend over the budget` | Daily cap blocks once reservations reach the budget. |
+| `uses the reserve until settlement, then charges the actual cost so budget frees up` | Worst-case reservation blocks upfront; settling lower releases the difference. |
+| `never settles above the reservation and never drops below zero` | A bogus actual cost cannot break the cap; negative cost clamps to zero. |
+| `resets the budget at UTC midnight` | Spend is scoped to the UTC day. |
+| `prices usage at catalogue rates and keeps the default cap at exactly $5/day` | Cost arithmetic at catalogue rates; default cap asserted as $5. |
+| `worst-case reserve covers the maximum prompt, max user input and max output` | Reservation ≥ maximum possible call cost; reserve < $0.01; >500 worst-case calls fit in the cap. |
+| `fails closed by throwing when the database RPC errors` | Supabase ledger throws on RPC error (no silent bypass). |
+| `maps an allowed reservation and a rate-limited RPC row to typed outcomes` | Supabase RPC rows map to allowed / rate-limited / budget-exhausted outcomes. |
+
+---
+
 ## What is deliberately **not** tested yet
 
-- LLM output validation — added with `/api/intake` on Day 4 (schema tests: valid JSON, missing fields, wrong types, extra noise, timeout fallback).
-- Rate limit and daily spend cap — added with the intake route on Day 4.
-- UI — no component tests; the engine is where the money logic lives and where tests buy the most.
+- Live OpenAI call — no API key in the build environment; the route's fallback
+  paths (missing key, bad input) were smoke-tested against `next start`.
+- Route handler end-to-end with a mocked model response — planned with the
+  lead/report routes on Day 5.
+- Rate limiting on the lead form — comes with the lead route on Day 5.
+- UI — no component tests; the engine is where the money logic lives and where
+  tests buy the most.

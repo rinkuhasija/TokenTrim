@@ -8,14 +8,18 @@ It is for engineering leads and founders who already ship an LLM feature and sus
 
 ## Status
 
-Day 3 of a 6-day build (started 2026-12-18, deadline 2026-12-23 11:59 PM IST).
+Day 4 of a 6-day build (started 2026-12-18, deadline 2026-12-23 11:59 PM IST).
 See `BUILD_LOG.md` for what shipped each day and `RETRO.md` for the reflection.
 
 Working today: the landing page, the **deterministic cost engine** (17 models,
-6 providers, sourced prices, five ordered levers with no double-counting), and
-the **workload form** at `/audit` with a localStorage draft and a live estimate.
-Still to come: LLM intake, shareable report URLs with OG images, lead capture,
-email, tests for the intake, CI and deployment.
+6 providers, sourced prices, five ordered levers with no double-counting), the
+**workload form** at `/audit` with a localStorage draft and a live estimate,
+and the **plain-English intake** (`POST /api/intake`): strict JSON schema +
+Zod validation, per-field "Inferred" badges in a review step that calculates
+nothing until confirmed, graceful fallback to the manual form, per-IP rate
+limiting and a hard $5/day spend cap enforced server-side.
+Still to come: results page, shareable report URLs with OG images, lead
+capture + email, CI and deployment.
 
 ## Screenshots & demo video
 
@@ -41,7 +45,7 @@ Quality gates:
 npm run lint         # ESLint
 npm run typecheck    # tsc --noEmit
 npm run build        # production build (Turbopack)
-npm test             # Vitest — 23 tests
+npm test             # Vitest — 50 tests
 ```
 
 ### Environment variables
@@ -54,9 +58,16 @@ never in the repo. `.env.example` documents the names.
 | --- | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | Absolute URLs for Open Graph tags and share links | Server + client (public by design) |
 | `OPENAI_API_KEY` | Plain-English intake | Server route handler only |
-| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Saving reports and leads | Server only |
+| `INTAKE_MODEL` | Optional intake model override (default `gpt-6-luna`; must exist in the catalogue) | Server only |
+| `IP_HASH_SALT` | Salt for hashing client IPs in the spend ledger | Server only |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Saving reports and leads; shared LLM spend ledger (`supabase/schema.sql`) | Server only |
 | `RESEND_API_KEY` / `RESEND_FROM` | Transactional report email | Server only |
-| `DAILY_LLM_BUDGET_USD` | Hard cap on LLM spend per day (default 5) | Server only |
+
+The $5/day LLM cap is fixed in code (`DAILY_LLM_BUDGET_USD` in
+`src/lib/server/llm-budget.ts`), not an environment variable, so it cannot be
+loosened by a config mistake. Without `OPENAI_API_KEY` the intake shows a
+clear fallback message and the manual form works end to end; without Supabase
+env vars, local dev uses an in-process rate limit and spend ledger.
 
 ### Deploy
 

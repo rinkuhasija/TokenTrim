@@ -27,7 +27,7 @@ flowchart TD
         M -->|invalid / timeout| N[Fallback: manual form + message]
         D --> O[Cost engine — pure TypeScript]
         O --> P[(model catalogue)]
-        F --> Q[(Supabase: reports, leads, usage)]
+        F --> Q[(Supabase: reports, leads, llm_usage)]
         I --> Q
         J --> R[Resend transactional email]
     end
@@ -87,15 +87,39 @@ browser ──► /audit (form, localStorage draft)
 
 - One server route can call an LLM. It is never called on page load, never on
   form submit, and never by the cost engine.
-- **Hard daily cap:** before each call the route sums today's recorded spend
-  from a `usage` table. Above `DAILY_LLM_BUDGET_USD` (default $5) it returns
-  429 and the UI offers the manual form. The cap is enforced server-side, so a
-  modified client cannot bypass it.
-- **Rate limit per IP:** a fixed-window counter (per-IP, per-minute) with a
-  maximum input length, both checked before any model call.
-- **Bounded call:** capped output tokens, short timeout, and a model small
-  enough that one intake costs a fraction of a cent. The expected cost per
-  intake is written down in `PROMPTS.md`.
+- **Hard daily cap:** before each call the route atomically **reserves** the
+  call's worst-case cost in the `llm_usage` ledger: `(prompt + max input
+  chars) × 4 bytes × input price + max_output_tokens × output price`, which is
+  **$0.0037** on `gpt-6-luna`. The ledger sums today's (UTC) cost, rejects the
+  call if the reservation would exceed `DAILY_LLM_BUDGET_USD` (fixed at $5 in
+  code), and otherwise inserts the reservation before the model is called.
+  After the call it is settled to the actual token cost; a failed call settles
+  to $0; missing usage keeps the worst-case reservation. Because the check
+  and insert run under a Postgres advisory lock (`reserve_llm_call` in
+  `supabase/schema.sql`), concurrent serverless invocations cannot both slip
+  under the cap. When the cap is hit the route returns `429
+  daily_cap_reached` before calling the model and the UI keeps the manual
+  form. Local dev without Supabase uses an in-process ledger with the same
+  rules; if Supabase is configured but errors, the route fails closed (no
+  model call).
+- **Rate limit per IP:** 8 intake requests per 10 minutes per IP, counted
+  from the same ledger rows (each attempt, including failed ones, leaves a
+  row). The IP is salted-hashed before storage; raw IPs are never stored. Hit
+  limit returns `429 rate_limited` with `Retry-After`. The request body is
+  capped at 2,000 characters (`MAX_INTAKE_CHARS`) plus a 16 KB body ceiling,
+  both checked before any model call.
+- **Bounded call:** `max_output_tokens: 1400`, 15 s abort timeout, one small
+  model (`gpt-6-luna`), `store: false`. Typical intake cost is about
+  **$0.00037**; even the worst-case reservation supports 1,351 calls/day
+  under the $5 cap. Full prompt and numbers are in `PROMPTS.md`.
+- **Validation and fallback:** the model answers against a closed strict JSON
+  schema (model ids and provider ids are enums). `parseIntakeJson()` in
+  `src/lib/schema/intake.ts` re-validates with Zod, including the cross-field
+  rule that the provider owns the model. The extracted lines are shown in a
+  review state with per-field "Inferred" badges; the engine does not run and
+  no cost is displayed until the visitor confirms. Any timeout, refusal,
+  incomplete output, schema failure or missing key returns a typed error and
+  the manual form still works untouched.
 - **Latency:** intake is the only slow path and it is optional; the manual form
   computes results instantly in the browser.
 
@@ -104,12 +128,14 @@ browser ──► /audit (form, localStorage draft)
 - **Cost engine:** already pure and stateless — scales horizontally for free.
   It stays in the request path because it is microseconds of arithmetic.
 - **Database:** Supabase connection pooling (PgBouncer) and indexes on
-  `reports.slug` and `usage.day`; move the daily usage sum to a single
-  incrementing row per day instead of `sum()` over events.
+  `reports.slug` and `llm_usage.day`; move the daily usage sum to a single
+  incrementing row per day instead of `sum()` over events (the advisory lock
+  stays the serialisation point, now on one row).
 - **OG images:** cache rendered images at the edge keyed by slug; they are
   immutable per report. Today they render per request.
 - **Rate limiting:** move from Postgres counters to Upstash Redis (atomic
-  `INCR` + TTL) so limits hold across regions.
+  `INCR` + TTL) so limits hold across regions and do not share the database
+  connection pool with budget reservations.
 - **LLM intake:** queue with a per-IP token bucket and a global budget; at that
   volume the intake price list (which model we call) gets re-checked weekly
   against the savings it produces. The daily cap stays.
